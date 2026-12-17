@@ -1,0 +1,216 @@
+import random
+
+MAX_STEPS = 10
+
+ARCHETYPES = {
+    "bratty_girl": ("Вредная деваха",   6, 4, 6, ["coin", "flask"]),
+    "forest_boy":  ("Мальчик из леса",  9, 3, 4, ["rope", "torch"]),
+    "werewolf":    ("Берволф",          8, 2, 3, ["torch", "flask"]),
+    "three_jocks": ("3 качка",         10, 1, 2, ["rope", "coin"]),
+    "grandma":     ("Бабушка",          7, 6, 4, ["pie", "flask"]),
+    "rooster":     ("Петух",            5, 5, 5, ["feather", "coin"]),
+}
+
+ITEMS = {
+    "rope":    ("Веревка",          {"bonus": 1}),
+    "torch":   ("Факел",            {"bonus": 2}),
+    "flask":   ("Фляга",            {"hp": 2}),
+    "coin":    ("Монета",           {"luck": 1}),
+    "pie":     ("Пирожок",          {"hp": 3}),
+    "feather": ("Перо петуха",      {"luck": 2}),
+}
+
+# choice = (label, mana, next_dict)
+# next_dict: cf/f/s/g/c -> scene_code или "win"/"neutral"/"lose"
+SCENES = {
+    "start": ("Начало пути", "Ты на распутье. Что выберешь?", [
+        ("Пробиться силой", 0, {"cf":"lose","f":"bridge","s":"bridge","g":"bridge","c":"win"}),
+        ("Договориться",    0, {"cf":"bridge","f":"bridge","s":"bridge","g":"bridge","c":"win"}),
+        ("Понадеяться на удачу", 1, {"cf":"lose","f":"bridge","s":"bridge","g":"bridge","c":"win"}),
+    ]),
+    "bridge": ("Мост", "Мост скрипит. Впереди тень.", [
+        ("Атаковать", 0, {"cf":"lose","f":"cave","s":"cave","g":"cave","c":"win"}),
+        ("Окликнуть", 0, {"cf":"cave","f":"cave","s":"cave","g":"cave","c":"win"}),
+        ("Магия",     2, {"cf":"lose","f":"cave","s":"cave","g":"cave","c":"win"}),
+    ]),
+    "cave": ("Пещера", "Темно. Слышен шепот.", [
+        ("Войти",     0, {"cf":"lose","f":"tavern","s":"tavern","g":"tavern","c":"win"}),
+        ("Позвать",   0, {"cf":"tavern","f":"tavern","s":"tavern","g":"tavern","c":"win"}),
+        ("Магия",     2, {"cf":"lose","f":"tavern","s":"tavern","g":"tavern","c":"win"}),
+    ]),
+    "tavern": ("Таверна", "Играют в кости на большие ставки.", [
+        ("Сыграть",   0, {"cf":"lose","f":"throne","s":"throne","g":"throne","c":"win"}),
+        ("Союзники",  0, {"cf":"throne","f":"throne","s":"throne","g":"throne","c":"win"}),
+        ("Драка",     0, {"cf":"lose","f":"throne","s":"throne","g":"throne","c":"win"}),
+    ]),
+    "throne": ("Трон", "Страж преграждает путь.", [
+        ("Бой",       0, {"cf":"lose","f":"neutral","s":"neutral","g":"win","c":"win"}),
+        ("Уговорить", 0, {"cf":"lose","f":"neutral","s":"neutral","g":"win","c":"win"}),
+        ("Магия",     2, {"cf":"lose","f":"neutral","s":"neutral","g":"win","c":"win"}),
+    ]),
+}
+
+ENDINGS = {
+    "win":     "ПОБЕДА. Ты добился своего.",
+    "neutral": "НЕЙТРАЛЬНО. Ты выжил, но цели не достиг.",
+    "lose":    "ГИБЕЛЬ. Тьма поглотила тебя.",
+}
+
+OUTCOME = {
+    "cf": "КРИТ. ПРОВАЛ",
+    "f":  "ПРОВАЛ",
+    "s":  "УСПЕХ",
+    "g":  "ХОРОШИЙ УСПЕХ",
+    "c":  "КРИТ. УСПЕХ",
+}
+
+
+def roll(luck, bonus):
+    v = random.randint(1, 21) + luck // 5 + bonus
+    v = max(1, min(21, v))
+    if v <= 2:  oc = "cf"
+    elif v <= 5: oc = "f"
+    elif v <= 16: oc = "s"
+    elif v <= 19: oc = "g"
+    else: oc = "c"
+    print(f"  d21 = {v}  [{OUTCOME[oc]}]")
+    return oc
+
+
+def choose():
+    keys = list(ARCHETYPES)
+    print("\nПерсонажи:")
+    for i, k in enumerate(keys, 1):
+        n, hp, mn, lk, _ = ARCHETYPES[k]
+        print(f"  {i}. {n} (HP {hp}, Mana {mn}, Luck {lk})")
+    while True:
+        try:
+            i = int(input("Номер: ")) - 1
+            if 0 <= i < len(keys):
+                break
+        except ValueError:
+            pass
+        print("Неверно.")
+    code = keys[i]
+    name, hp, mn, lk, items = ARCHETYPES[code]
+
+    print("\nРаспредели 10 очков (HP / Mana / Luck):")
+    while True:
+        try:
+            a = int(input("HP: "))
+            b = int(input("Mana: "))
+            c = int(input("Luck: "))
+        except ValueError:
+            continue
+        if a < 0 or b < 0 or c < 0 or a + b + c != 10:
+            print("Сумма = 10, неотрицательные.")
+            continue
+        break
+
+    return {
+        "code": code, "name": name,
+        "hp": hp + a, "max_hp": hp + a,
+        "mana": mn + b, "max_mana": mn + b,
+        "luck": lk + c,
+        "inv": list(items),
+        "bonus": 0,
+    }
+
+
+def use_item(ch):
+    if not ch["inv"]:
+        print("  Инвентарь пуст.")
+        return
+    print("  Инвентарь:")
+    for i, it in enumerate(ch["inv"], 1):
+        print(f"    {i}. {ITEMS[it][0]}")
+    print("    0. Назад")
+    while True:
+        try:
+            n = int(input("  Использовать: "))
+        except ValueError:
+            continue
+        if n == 0:
+            return
+        if 1 <= n <= len(ch["inv"]):
+            code = ch["inv"].pop(n - 1)
+            name, eff = ITEMS[code]
+            print(f"  Использовано: {name}")
+            if "hp" in eff:
+                ch["hp"] = min(ch["max_hp"], ch["hp"] + eff["hp"])
+                print(f"    +{eff['hp']} HP")
+            if "luck" in eff:
+                ch["luck"] += eff["luck"]
+                print(f"    +{eff['luck']} Luck")
+            if "bonus" in eff:
+                ch["bonus"] = eff["bonus"]
+                print(f"    +{eff['bonus']} к броску")
+            return
+        print("  Нет такого.")
+
+
+def play(ch):
+    scene_code = "start"
+    step = 1
+
+    while True:
+        if ch["hp"] <= 0:
+            return finish(ch, "lose")
+
+        print(f"\n--- Шаг {step}/{MAX_STEPS} | HP {ch['hp']} Mana {ch['mana']} Luck {ch['luck']}")
+        inv = ", ".join(ITEMS[i][0] for i in ch["inv"]) or "-"
+        print(f"    Инвентарь: {inv}")
+
+        title, text, choices = SCENES[scene_code]
+        print(f"\n{title}\n{text}\n")
+        for i, (label, mana, _) in enumerate(choices, 1):
+            extra = f" (мана {mana})" if mana else ""
+            print(f"  {i}. {label}{extra}")
+        print("  0. Использовать предмет")
+
+        while True:
+            try:
+                n = int(input("Выбор: "))
+            except ValueError:
+                continue
+            if n == 0:
+                use_item(ch)
+                continue
+            if 1 <= n <= len(choices):
+                chosen = choices[n - 1]
+                break
+            print("Неверно.")
+
+        label, mana, nxt_map = chosen
+        if mana > ch["mana"]:
+            print("  Не хватает маны.")
+            continue
+        ch["mana"] -= mana
+
+        bonus = ch["bonus"]
+        ch["bonus"] = 0
+        oc = roll(ch["luck"], bonus)
+
+        nxt = nxt_map[oc]
+        if nxt in ENDINGS:
+            return finish(ch, nxt)
+
+        scene_code = nxt
+        step += 1
+        if step > MAX_STEPS:
+            return finish(ch, "neutral")
+
+
+def finish(ch, code):
+    print("\n" + "=" * 40)
+    print(ENDINGS[code])
+    inv = ", ".join(ITEMS[i][0] for i in ch["inv"]) or "-"
+    print(f"HP {ch['hp']}  Mana {ch['mana']}  Luck {ch['luck']}")
+    print(f"Инвентарь: {inv}")
+    print("=" * 40)
+
+
+if __name__ == "__main__":
+    print("=== Автоматический модификатор ===")
+    ch = choose()
+    play(ch)
